@@ -219,9 +219,13 @@ class ExamCreateView(LoginRequiredMixin, UserPassesTestMixin, CreateView):
     model = Exam
     form_class = ExamForm
     template_name = 'exam/create_exam.html'
+    def test_func(self):
+        return self.request.user.is_teacher
+
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        User = get_user_model()
         # Add student count information for better user experience
         total_students = User.objects.filter(user_type='student').count()
         context['total_students'] = total_students
@@ -426,6 +430,9 @@ class ExamDetailView(LoginRequiredMixin, UserPassesTestMixin, DetailView):
     template_name = 'exam/exam_detail.html'
     context_object_name = 'exam'
 
+    def get_queryset(self):
+        return Exam.objects.filter(teacher=self.request.user)
+
     def test_func(self):
         exam = self.get_object()
         return self.request.user.is_teacher and exam.teacher == self.request.user
@@ -449,6 +456,7 @@ class ExamDetailView(LoginRequiredMixin, UserPassesTestMixin, DetailView):
         for student in eligible_students:
             try:
                 submission = ExamSubmission.objects.get(exam=exam, student=student)
+
                 if submission.is_completed:
                     status = 'Completed'
                     score_display = f"{submission.score}/{submission.total_marks} ({submission.percentage:.1f}%)"
@@ -461,7 +469,20 @@ class ExamDetailView(LoginRequiredMixin, UserPassesTestMixin, DetailView):
                 status = 'Not Started'
                 score_display = 'Did not take yet'
                 submitted_at = None
-            
+
+            except ExamSubmission.MultipleObjectsReturned:
+                qs = ExamSubmission.objects.filter(exam=exam, student=student)
+                instance = qs.order_by('-submitted_at').first()
+
+                if instance.is_completed:
+                    status = 'Completed'
+                    score_display = f"{instance.score}/{instance.total_marks} ({instance.percentage:.1f}%)"
+                    submitted_at = instance.submitted_at
+                else:
+                    status = 'In Progress'
+                    score_display = 'In Progress'
+                    submitted_at = None
+
             student_data.append({
                 'student': student,
                 'status': status,
@@ -560,6 +581,9 @@ class StudentExamView(LoginRequiredMixin, UserPassesTestMixin, DetailView):
         context = super().get_context_data(**kwargs)
         exam = self.get_object()
         student = self.request.user
+
+        exam_status = exam.get_status_for_student(student)
+        context['exam_status'] = exam_status
         
         # Get attempt information
         context['attempts_made'] = exam.get_student_attempts(student)

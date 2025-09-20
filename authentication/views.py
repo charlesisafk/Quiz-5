@@ -42,6 +42,13 @@ class CustomLoginView(LoginView):
 
 
 class CustomLogoutView(RedirectView):
+    url = reverse_lazy('authentication:signin')
+
+    def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            messages.info(request, 'You are already signed out.')
+            return redirect(self.url)
+        return super().dispatch(request, *args, **kwargs)
     
     def get(self, request, *args, **kwargs):
         if request.user.is_authenticated:
@@ -53,6 +60,11 @@ class CustomLogoutView(RedirectView):
     
     def post(self, request, *args, **kwargs):
         return self.get(request, *args, **kwargs)
+
+    def handle_no_permission(self):
+        messages.error(self.request, 'Access denied. You must be signed in to sign out.')
+        return redirect('authentication:signin')
+
 
 
 class SignInRedirectView(RedirectView):
@@ -103,6 +115,7 @@ class TeacherProfileView(LoginRequiredMixin, UserPassesTestMixin, TemplateView):
             overall_avg_score = 0
         
         # Detailed exam analytics
+
         exam_analytics = []
         for exam in teacher_exams:
             exam_submissions = exam.submissions.filter(is_completed=True)
@@ -170,7 +183,7 @@ class TeacherProfileView(LoginRequiredMixin, UserPassesTestMixin, TemplateView):
                 passed_count = failed_count = 0
                 pass_rate = avg_score = avg_time_minutes = time_efficiency = 0
                 question_difficulty = []
-            
+            allocated_time_minutes = None
             exam_analytics.append({
                 'exam': exam,
                 'total_attempts': total_attempts,
@@ -198,13 +211,18 @@ class TeacherProfileView(LoginRequiredMixin, UserPassesTestMixin, TemplateView):
 
 class StudentProfileView(LoginRequiredMixin, UserPassesTestMixin, TemplateView):
     template_name = 'authentication/student_profile.html'
-    
+
+    def get_queryset(self):
+        return ExamSubmission.objects.filter(student=self.request.user)
+
+
     def test_func(self):
         return self.request.user.user_type == 'student'
     
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         student = self.request.user
+        total_exams_taken = self.get_queryset().count()
         
         # Get all exam submissions for this student
         all_submissions = ExamSubmission.objects.filter(
@@ -257,3 +275,4 @@ class StudentProfileView(LoginRequiredMixin, UserPassesTestMixin, TemplateView):
     def handle_no_permission(self):
         messages.error(self.request, 'Access denied.')
         return redirect('exam:dashboard')
+
